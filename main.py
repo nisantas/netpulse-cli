@@ -13,7 +13,7 @@ def is_real_device(device: dict, local_ip: str) -> bool:
     mac = device["mac"].lower()
     if mac == "ff-ff-ff-ff-ff-ff" or ip.endswith(".255"):
         return False
-    return ip != local_ip or mac != "ff-ff-ff-ff-ff-ff"
+    return ip != local_ip
 
 
 def run_once(ports: list[int] | None, history_file: str) -> None:
@@ -22,32 +22,43 @@ def run_once(ports: list[int] | None, history_file: str) -> None:
     prefix = ".".join(str(subnet.network_address).split(".")[:3]) + "."
 
     print(f"\n--- Tarama Başladı | Yerel IP: {local_ip} | Alt Ağ: {subnet} ---")
-    raw_devices = discover_devices(subnet_prefix=prefix)
-    devices = [d for d in raw_devices if is_real_device(d, local_ip)]
 
-    enriched_devices = []
-    for dev in devices:
-        open_ports = scan_ports(dev["ip"], ports=ports)
-        enriched = {
-            "ip": dev["ip"],
-            "mac": dev["mac"],
-            "open_ports": open_ports,
-        }
-        enriched_devices.append(enriched)
-        port_str = ", ".join(map(str, open_ports)) if open_ports else "yok"
-        print(f"  [{dev['ip']:<15}] MAC: {dev['mac']} | Açık Portlar: {port_str}")
+    try:
+        raw_devices = discover_devices(subnet_prefix=prefix)
+        devices = [d for d in raw_devices if is_real_device(d, local_ip)]
 
-    diff = record_scan(enriched_devices, history_file=history_file)
-    print("\nDeğişiklik Özeti:")
-    print(f"  Yeni eklenen cihaz : {len(diff['joined'])}")
-    print(f"  Çevrimdışı düşen   : {len(diff['left'])}")
-    print(f"  Portu değişen      : {len(diff['port_changes'])}")
+        enriched_devices = []
+        for dev in devices:
+            open_ports = scan_ports(dev["ip"], ports=ports)
+            enriched = {
+                "ip": dev["ip"],
+                "mac": dev["mac"],
+                "open_ports": open_ports,
+            }
+            enriched_devices.append(enriched)
+            port_str = ", ".join(map(str, open_ports)) if open_ports else "yok"
+            print(f"  [{dev['ip']:<15}] MAC: {dev['mac']} | Açık Portlar: {port_str}")
+
+        diff = record_scan(enriched_devices, history_file=history_file)
+        print("\nDeğişiklik Özeti:")
+        print(f"  Yeni eklenen cihaz : {len(diff['joined'])}")
+        print(f"  Çevrimdışı düşen   : {len(diff['left'])}")
+        print(f"  Portu değişen      : {len(diff['port_changes'])}")
+    except Exception as exc:
+        print(f"[Hata] Tarama sırasında bir sorun oluştu: {exc}")
 
 
 def parse_ports_arg(ports_str: str | None) -> list[int] | None:
     if not ports_str:
         return None
-    return [int(p.strip()) for p in ports_str.split(",") if p.strip().isdigit()]
+    ports = []
+    for p in ports_str.split(","):
+        p = p.strip()
+        if p.isdigit():
+            port = int(p)
+            if 0 < port <= 65535:
+                ports.append(port)
+    return ports or None
 
 
 def main() -> None:

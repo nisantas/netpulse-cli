@@ -7,32 +7,44 @@ def load_history(history_path: Path) -> list[dict]:
     """Önceki tarama kayıtlarını JSON dosyasından okur."""
     if not history_path.exists():
         return []
-    with history_path.open("r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with history_path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError) as exc:
+        print(f"[Uyarı] Geçmiş dosyası okunamadı: {exc}")
+        return []
 
 
 def save_history(history_path: Path, records: list[dict]) -> None:
     """Güncel tarama geçmişini JSON dosyasına yazar."""
-    with history_path.open("w", encoding="utf-8") as f:
-        json.dump(records, f, ensure_ascii=False, indent=2)
+    try:
+        with history_path.open("w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, indent=2)
+    except OSError as exc:
+        print(f"[Hata] Geçmiş dosyası yazılamadı: {exc}")
 
 
-def compare_scans(previous_devices: list[dict], current_devices: list[dict]) -> dict:
+def compare_scans(
+    previous_devices: list[dict],
+    current_devices: list[dict],
+    key: str = "ip",
+) -> dict:
     """Önceki ve şu anki cihaz durumlarını karşılaştırıp değişiklikleri çıkarır."""
-    prev_map = {d["ip"]: d for d in previous_devices}
-    curr_map = {d["ip"]: d for d in current_devices}
+    prev_map = {d[key]: d for d in previous_devices}
+    curr_map = {d[key]: d for d in current_devices}
 
-    joined = [curr_map[ip] for ip in curr_map if ip not in prev_map]
-    left = [prev_map[ip] for ip in prev_map if ip not in curr_map]
+    joined = [curr_map[k] for k in curr_map if k not in prev_map]
+    left = [prev_map[k] for k in prev_map if k not in curr_map]
 
     port_changes = []
-    for ip in curr_map:
-        if ip in prev_map:
-            prev_ports = prev_map[ip].get("open_ports", [])
-            curr_ports = curr_map[ip].get("open_ports", [])
+    for k in curr_map:
+        if k in prev_map:
+            prev_ports = prev_map[k].get("open_ports", [])
+            curr_ports = curr_map[k].get("open_ports", [])
             if prev_ports != curr_ports:
                 port_changes.append({
-                    "ip": ip,
+                    key: k,
                     "before": prev_ports,
                     "after": curr_ports,
                 })
@@ -44,7 +56,11 @@ def compare_scans(previous_devices: list[dict], current_devices: list[dict]) -> 
     }
 
 
-def record_scan(current_devices: list[dict], history_file: str = "history.json") -> dict:
+def record_scan(
+    current_devices: list[dict],
+    history_file: str | Path = "history.json",
+    max_entries: int = 100,
+) -> dict:
     """Yeni taramayı kaydeder ve önceki taramayla fark raporunu döndürür."""
     path = Path(history_file)
     history = load_history(path)
@@ -59,6 +75,11 @@ def record_scan(current_devices: list[dict], history_file: str = "history.json")
         "changes": diff,
     }
     history.append(entry)
+
+    # Geçmiş çok büyürse eski kayıtları temizle
+    if len(history) > max_entries:
+        history = history[-max_entries:]
+
     save_history(path, history)
     return diff
 
